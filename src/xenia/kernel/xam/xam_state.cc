@@ -9,6 +9,7 @@
 
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/emulator.h"
+#include "xenia/kernel/kernel_state.h"
 
 namespace xe {
 namespace kernel {
@@ -26,15 +27,58 @@ XamState::XamState(Emulator* emulator, KernelState* kernel_state)
       std::make_unique<ContentManager>(kernel_state, content_root);
 
   user_tracker_ = std::make_unique<UserTracker>();
-  profile_manager_ =
-      std::make_unique<ProfileManager>(kernel_state, user_tracker_.get());
+  profile_manager_ = std::make_unique<ProfileManager>(
+      kernel_state, content_manager_.get(), user_tracker_.get());
   achievement_manager_ = std::make_unique<AchievementManager>();
 
+  LoadOnlineSchema();
   LoadLanguageLocaleFallback();
   LoadLanguageTypefacePatch();
   LoadIptvServiceName();
 
   AppManager::RegisterApps(kernel_state, app_manager_.get());
+}
+
+void XamState::SetUIActive(bool active) {
+  const bool was_active = ui_active_.exchange(active);
+
+  if (active || !was_active) {
+    return;
+  }
+
+  if (auto input_system = kernel_state_->emulator()->input_system()) {
+    ui_input_filter_.OnUIClosed(input_system);
+  }
+}
+
+void XamState::LoadOnlineSchema() {
+  constexpr uint8_t schema_bin[] = {
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00,
+      0x00, 0x2C, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x2C, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18,
+  };
+
+  constexpr uint32_t schema_data_address = 0x80E00000;
+
+  if (kernel_state_->memory()
+          ->LookupHeap(0x80000000)
+          ->AllocFixed(schema_data_address,
+                       sizeof(XONLINE_SCHEMA_DATA) + sizeof(schema_bin), 0x1000,
+                       kMemoryAllocationCommit,
+                       kMemoryProtectRead | kMemoryProtectWrite)) {
+    online_schema_data_address = schema_data_address;
+
+    XONLINE_SCHEMA_DATA* schema_ptr =
+        kernel_state_->memory()->TranslateVirtual<XONLINE_SCHEMA_DATA*>(
+            schema_data_address);
+
+    std::memcpy(schema_ptr + 1, schema_bin, sizeof(schema_bin));
+
+    schema_ptr->schema_ptr = kernel_state_->memory()->HostToGuestVirtual(
+        std::to_address(schema_ptr + 1));
+    schema_ptr->schema_size = sizeof(schema_bin);
+  }
 }
 
 void XamState::LoadLanguageLocaleFallback() {
@@ -128,6 +172,10 @@ UserProfile* XamState::GetUserProfile(uint32_t user_index) const {
 
 UserProfile* XamState::GetUserProfile(uint64_t xuid) const {
   return profile_manager_->GetProfile(xuid);
+}
+
+UserProfile* XamState::GetUserProfileLive(uint64_t xuid) const {
+  return profile_manager_->GetProfileLive(xuid);
 }
 
 bool XamState::IsUserSignedIn(uint32_t user_index) const {

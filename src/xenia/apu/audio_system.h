@@ -47,6 +47,7 @@ class AudioSystem {
   X_STATUS RegisterClient(uint32_t callback, uint32_t callback_arg,
                           size_t* out_index);
   void UnregisterClient(size_t index);
+  void UnregisterAllClients();
   void SubmitFrame(size_t index, float* samples);
 
   // Creates an independent, non-registered driver instance.
@@ -71,7 +72,9 @@ class AudioSystem {
   virtual X_STATUS CreateDriver(size_t index,
                                 xe::threading::Semaphore* semaphore,
                                 AudioDriver** out_driver) = 0;
-  virtual void DestroyDriver(AudioDriver* driver) = 0;
+  X_STATUS CreateClientDriver(size_t index, xe::threading::Semaphore* semaphore,
+                              AudioDriver** out_driver);
+  void DestroyDriver(AudioDriver* driver);
 
   Memory* memory_ = nullptr;
   cpu::Processor* processor_ = nullptr;
@@ -89,6 +92,7 @@ class AudioSystem {
     uint32_t callback_arg;
     uint32_t wrapped_callback_arg;
     bool in_use;
+    std::mutex lock;
   } clients_[kMaximumClientCount];
 
   int FindFreeClient();

@@ -11,6 +11,7 @@
 #define XENIA_KERNEL_XAM_USER_SETTINGS_H_
 
 #include <array>
+#include <optional>
 #include <set>
 #include <variant>
 #include <vector>
@@ -488,6 +489,27 @@ enum ACCELERATOR_CONTROL_OPTIONS : uint8_t {
   ACCELERATOR_CONTROL_BUTTON
 };
 
+// Preferences are bit fields packed into XPROFILE_USER_PREFERENCES in the
+// dashboard GPD. Multi-bit preferences reserve one of their bits to mark the
+// field as having been written. Returns nullopt for unknown preference masks.
+constexpr std::optional<uint32_t> GetUserPreferenceWrittenBit(uint32_t mask) {
+  switch (mask) {
+    case 0x001:
+    case 0x020:
+    case 0x040:
+    case 0x080:
+    case 0x100:
+    case 0x200:
+      return 0;
+    case 0x006:
+      return 0x004;
+    case 0x018:
+      return 0x010;
+    default:
+      return std::nullopt;
+  }
+}
+
 struct GamerPictureKey {
   char title_id[8];
   char big_tile_id[8];
@@ -538,8 +560,8 @@ class UserSetting : public UserData {
       return true;
     }
 
-    return std::find(known_settings.cbegin(), known_settings.cend(),
-                     static_cast<UserSettingId>(setting_id)) !=
+    return std::ranges::find(known_settings,
+                             static_cast<UserSettingId>(setting_id)) !=
            known_settings.cend();
   }
 
